@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        style="@style/Label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="在这里直接执行 adb shell 命令（相当于 `adb shell &lt;命令&gt;`），用于排查 freeform / bounds 问题。" />
+
+    <EditText
+        android:id="@+id/etCmd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="am stack list"
+        android:imeOptions="actionGo"
+        android:textColor="#EEEEEE"
+        android:textColorHint="#757575"
+        android:textSize="15sp" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPresetStack"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="am stack list" />
+
+            <Button
+                android:id="@+id/btnPresetSize"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="wm size" />
+
+            <Button
+                android:id="@+id/btnPresetDisplays"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="dumpsys window displays" />
+
+            <Button
+                android:id="@+id/btnPresetResumed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="mResumedActivity" />
+
+            <Button
+                android:id="@+id/btnRun"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/btn_run"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDiag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="一键诊断（导航栏/重启）" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#1B1B1B"
+        android:padding="8dp">
+
+        <TextView
+            android:id="@+id/tvOut"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#B2FF59"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
+    </ScrollView>
+</LinearLayout>

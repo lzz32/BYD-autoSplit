@@ -1,0 +1,30 @@
+// AGP 9 内置 Kotlin 支持：不要再 apply 'kotlin-android'，也不要手动加 kotlin-stdlib
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.lzz.autosplit'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.lzz.autosplit"
+        minSdk 29
+        targetSdk 29
+        versionCode 21
+        versionName "3.0"
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+

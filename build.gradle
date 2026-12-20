@@ -1,0 +1,24 @@
+// 根 build.gradle
+// 版本选择依据（2026-12-14 实测本机环境）：
+//   Android Studio 2026.2.3 自带 JBR = JDK 25 → 必须用 Gradle 9.x
+//   AGP 9.5.x 要求 Gradle ≥ 9.6.0、Build Tools ≥ 36.0.0、JDK ≥ 17
+//   注意：AGP 9 已内置 Kotlin 支持，**不能**再 apply 'org.jetbrains.kotlin.android'
+buildscript {
+    ext {
+        agp_version = '9.5.3'
+    }
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:$agp_version"
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}

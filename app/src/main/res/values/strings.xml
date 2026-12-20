@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">车机分屏助手</string>
+    <string name="title_pick_app">选择应用</string>
+    <string name="title_shell">Shell 调试控制台</string>
+
+    <string name="sec_device">① 设备状态</string>
+    <string name="sec_adb">② ADB 通道</string>
+    <string name="sec_apps">③ 分屏应用（左 2/3 / 右 1/3）</string>
+    <string name="sec_bounds">④ 分屏坐标</string>
+    <string name="sec_options">⑤ 行为选项</string>
+
+    <string name="btn_connect">连接 ADB</string>
+    <string name="btn_shell">调试控制台</string>
+    <string name="btn_diag">一键排查</string>
+    <string name="btn_pick">选择…</string>
+    <string name="btn_defaults">载入默认</string>
+    <string name="btn_preview">预览蒙版</string>
+    <string name="btn_save">保存</string>
+    <string name="btn_save_apply">保存并执行</string>
+    <string name="btn_stop">停止分屏</string>
+    <string name="btn_query">查询已安装应用</string>
+    <string name="btn_back_settings">← 返回设置</string>
+    <string name="btn_run">执行</string>
+
+    <string name="opt_portrait">竖屏时停止分屏并回桌面</string>
+    <string name="opt_restore">从桌面点本应用图标时恢复分屏</string>
+    <string name="opt_fullscreen">桌面点 A/B 图标时自动铺满全屏</string>
+    <string name="opt_boot">开机自动分屏</string>
+    <string name="opt_hide_bars">两窗分屏可见时隐藏系统原生状态栏/导航栏（回桌面/其它页面自动恢复，保留迪友桌面栏）</string>
+
+    <string name="unset">未选择</string>
+</resources>
