@@ -2,7 +2,7 @@
 
 - 适配设备：21 款宋 PLUS DM-i 车机（Android 10 / `trinket` / 1920×1080）
 - 默认分屏应用：左侧 2/3 高德地图（`com.autonavi.amapautp`），右侧 1/3 酷我音乐（`cn.kuwo.kwmusiccazz`）
-- 记录范围：v1.0（2026-12-14）～ v3.1（2026-12-25）
+- 记录范围：v1.0（2026-12-14）～ v3.2（2026-12-25）
 - 说明：
   - v1.2～v2.9 本机保留了 APK（见文末「APK 归档表」）；**v1.0、v1.1、v1.5、v1.6、v1.7 的原 APK 未保留**（历史文件缺失）。
   - v1.0、v1.1 与 v1.5～v1.7 的部分过程发生在本机会话记录之外，对应条目依据 `分屏APP-开发方案.md`、README、v1.4/v1.8 APK 差异及用户反馈整理；无法还原的细节已注明「记录缺失」。
@@ -34,6 +34,7 @@
 | v2.9 | 20 | 2026-12-18 22:17 | 切换加速：ActivityManager 命令改走原生 `cmd activity`，精简单应用全屏链路 | ✅ |
 | v3.0 | 21 | 2026-12-19 14:38 | 修复桌面点 AutoSplit 图标恢复分屏时隐藏设置页带出输入法弹窗；恢复分屏快速路径 + 设备信息缓存缩短黑屏 | ✅ |
 | v3.1 | 22 | 2026-12-25 19:16 | 修复桌面点高德导航悬浮窗无法单应用全屏（占位栈落点误判）+ 占位页滞留前台导致原生栏与迪友栏重叠 | ✅ |
+| v3.2 | 23 | 2026-12-25 19:25 | 修复单应用全屏(酷我)→点另一个分屏应用(高德)时高德不最大化、酷我变错位背景/消失只剩左2/3+桌面 | ✅ |
 
 ---
 
@@ -272,6 +273,19 @@
   - 失败路径通过 `finally` 关闭占位页，最大化过程中原生栏保持不变。
 - 涉及文件：`core/SplitEngine.kt`、`ui/StackSeedActivity.kt`、`service/SplitService.kt`、`app/build.gradle`。
 
+## v3.2（versionCode 23）— 2026-12-25 19:25 — 修复单应用全屏(A)直接切到另一个分屏应用(B)时 B 不最大化、界面错乱
+
+- 现象（v3.0/v3.1，两份现场快照 `AutoSplit-probe-20261225_190544.txt` / `AutoSplit-probe-20261225_191629.txt`）：
+  1. 分屏 → 桌面点酷我图标（酷我全屏 stack 9）→ 点迪友悬浮栏上的高德 → 屏幕变成「高德左 2/3 自由窗（带标题栏）盖在酷我全屏之上」，右侧露出的其实是酷我全屏被裁掉的右 1/3（probe 190544：`amap freeform visible=true` + `kuwo fullscreen visible=true stack 9`，两者都 resumed）；
+  2. 分屏 → 桌面点酷我（已是全屏）→ 快速回桌面/点高德 → 屏幕只剩「高德左 2/3 自由窗 + 右侧迪友桌面」，酷我全屏 `visible=false` 藏在 home 之后（probe 191629：home stack `visible=true`、focus `amap t17 | dydesktop t10`）。
+- 根因：`SplitService.pollForeground` 只用「上一个前台是桌面/launcher（`HOME_PKGS`）」判定“从桌面启动”（`desktopTap`）。从单应用全屏的酷我直接点迪友悬浮栏上的高德、或回桌面后在 2 秒轮询间隔内点了高德时，轮询只看到 `prev='cn.kuwo.kwmusiccazz' -> pkg='com.autonavi.amapautp'`，不满足 `HOME_PKGS.contains(prev)` → 跳过最大化；高德自由窗被带到前台盖在酷我全屏（或 home+酷我）之上，形成上述两种错乱画面。
+- 修复（`SplitService`）：
+  - `desktopTap` 判定扩展为：`prev ∈ HOME_PKGS` **或**「`prev` 也是分屏 A/B 且它的任务当前所在栈为 fullscreen（单应用全屏状态）」；后一种情况同样把当前 A/B 经 `maximizeFromDesktop` 搬成全屏（复用全屏栈/占位页/兜底逻辑不变）；
+  - 分屏内部互点两个 freeform 窗口时 `prev` 仍在 freeform 栈 → 不会误触发最大化；
+  - 末尾 `if (!HOME_PKGS.contains(prev)) return` 改为 `if (!desktopTap) return`，静默期 `pendingMaximizePkg` 同样覆盖该场景。
+- 涉及文件：`service/SplitService.kt`、`app/build.gradle`。
+- 说明：v3.1 只修复了「桌面→高德悬浮窗」时全屏占位栈落点误判导致的最大化失败，未覆盖本条的「全屏 A→B」切换。
+
 ---
 
 ## APK 归档表（本机 `C:\Users\Zhongzi.Liang\Documents\Default Project\`）
@@ -300,9 +314,10 @@
 | v2.9 | 20 | 2026-12-18 22:17 | 2,755,919 | `067bf761dd955c37aaaba69b6c9e8aade42689cb1db5d371663ca8513cb48cff` |
 | v3.0 | 21 | 2026-12-19 14:38 | 2,758,059 | `62973f4f0506a7d61e8f2e6d61a9d36803ba17e5bfadbdbc0a8d5c20de1e630f` |
 | v3.1 | 22 | 2026-12-25 19:16 | 2,766,687 | `8dc9b851b188ef23af3c17c46b514247417f333538131421accc20f0dee2812a` |
+| v3.2 | 23 | 2026-12-25 19:25 | 2,767,039 | `43e70d785d2f748f7b3cbf532e204ea85470b81b543345cf89e9026d09f7c43d` |
 
 > v1.2～v1.4、v1.8、v1.9 的本地 APK 均为当时保留的 `AutoSplit-vX.Y-debug.apk`；v1.0、v1.1、v1.5～v1.7 的原始 APK 已缺失（v1.5～v1.7 期间仅 v1.8 APK 保留）。
-> 夸克网盘 `apk/AutoSplit/` 中已按版本分别保留：**v1.8、v1.9、v2.0、v2.1、v2.2、v2.3、v2.4、v2.5、v2.6、v2.7、v2.8、v2.9、v3.0、v3.1**（共 14 个文件）；v1.2～v1.7 早期通过 TextSync/本地分享，未上传夸克。
+> 夸克网盘 `apk/AutoSplit/` 中已按版本分别保留：**v1.8、v1.9、v2.0、v2.1、v2.2、v2.3、v2.4、v2.5、v2.6、v2.7、v2.8、v2.9、v3.0、v3.1、v3.2**（共 15 个文件）；v1.2～v1.7 早期通过 TextSync/本地分享，未上传夸克。
 
 ## v2.5 以来的独立备份
 
@@ -329,7 +344,10 @@ AutoSplit-backups/
 ├── v3.0/
 │   ├── AutoSplit-v3.0-debug.apk
 │   └── VERSION.md
-└── v3.1/
-    ├── AutoSplit-v3.1-debug.apk
+├── v3.1/
+│   ├── AutoSplit-v3.1-debug.apk
+│   └── VERSION.md
+└── v3.2/
+    ├── AutoSplit-v3.2-debug.apk
     └── VERSION.md
 ```

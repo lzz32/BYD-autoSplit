@@ -644,7 +644,13 @@ class SplitService : Service() {
         }
 
         // "上一个前台是桌面、当前是 A/B" → 用户从桌面点了该应用图标 → 需求 9：搬入全屏栈（等价最大化）
-        val desktopTap = prev != pkg && isSplitApp && HOME_PKGS.contains(prev)
+        // v3.2：上一个前台是 A/B 且它的任务正处在全屏栈（单应用全屏/最大化）时，用户点迪友悬浮栏
+        // 或快速「回桌面→点另一个 A/B」会让前台直接从 A 变成 B（轮询不一定看得到中间的桌面）；
+        // 同样视为"从桌面启动"→ 把当前 A/B 搬成全屏。否则当前应用会停在左 2/3 自由窗，前一个
+        // 全屏应用要么成为错位背景（probe 190544），要么被桌面盖住只剩单窗（probe 191629）。
+        val prevIsFullscreenSplitApp = prev.isNotEmpty() && prev != pkg &&
+            (prev == cfg.left?.pkg || prev == cfg.right?.pkg) && isFullscreenTask(prev)
+        val desktopTap = prev != pkg && isSplitApp && (HOME_PKGS.contains(prev) || prevIsFullscreenSplitApp)
 
         // 单应用全屏时把全屏栈收进迪友桌面上下悬浮栏之间的可见区 [0,48][1920,990]：
         //  - 桌面点图标最大化时 maximizeFromDesktop 里已立即做一次；
@@ -673,10 +679,18 @@ class SplitService : Service() {
         }
         if (HOME_PKGS.contains(pkg)) return
         if (!isSplitApp) return
-        // 只有"上一个是桌面"才算用户点了桌面图标；在分屏内部互点窗口时 prev 是另一个 App，不会误判
-        if (!HOME_PKGS.contains(prev)) return
+        // 只有"上一个前台是桌面"或"上一个 A/B 正处于单应用全屏"才算从桌面/迪友栏启动；
+        // 在分屏内部互点两个 freeform 窗口时 prev 是另一个 A/B 但它不在全屏栈，不会误判
+        if (!desktopTap) return
         if (!cfg.fullscreenOnAppLaunch) return
         maximizeFromDesktop(pkg, cfg)
+    }
+
+    /** prev 这个分屏应用的任务当前是否在全屏栈（单应用全屏状态） */
+    private fun isFullscreenTask(pkg: String): Boolean = try {
+        engine.findTask(pkg)?.mode == "fullscreen"
+    } catch (e: Exception) {
+        false
     }
 
     /**
