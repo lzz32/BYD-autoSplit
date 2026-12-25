@@ -20,6 +20,29 @@ import com.lzz.autosplit.core.AppLog
  */
 class StackSeedActivity : Activity() {
 
+    companion object {
+        /** 当前活着的占位页（同进程，SplitEngine / SplitService 直接调用） */
+        @Volatile
+        private var active: StackSeedActivity? = null
+
+        /** 占位页是否还活着（分屏轮询据此忽略"占位页短暂成为前台"的瞬间，避免误恢复原生栏） */
+        fun isActive(): Boolean = active != null
+
+        /** 立即关闭当前占位页（最大化失败/搬栈完成时由 SplitEngine 调用） */
+        fun finishActive() {
+            val a = active ?: return
+            try {
+                a.runOnUiThread {
+                    try {
+                        if (!a.isFinishing) a.finish()
+                    } catch (ignored: Exception) {
+                    }
+                }
+            } catch (ignored: Exception) {
+            }
+        }
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val autoFinish = Runnable {
         AppLog.i("[seed] auto-finish timeout task=$taskId")
@@ -28,6 +51,7 @@ class StackSeedActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        active = this
         try {
             val lp = window.attributes
             lp.alpha = 0f
@@ -51,6 +75,7 @@ class StackSeedActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (active === this) active = null
         handler.removeCallbacks(autoFinish)
         super.onDestroy()
     }

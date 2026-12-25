@@ -29,6 +29,7 @@ import com.lzz.autosplit.core.Diagnostics
 import com.lzz.autosplit.core.SplitEngine
 import com.lzz.autosplit.ui.CircleHandleView
 import com.lzz.autosplit.ui.SettingsActivity
+import com.lzz.autosplit.ui.StackSeedActivity
 import java.util.concurrent.Executors
 
 /**
@@ -608,6 +609,9 @@ class SplitService : Service() {
 
     private fun pollForeground() {
         if (engine.busy) return
+        // 透明占位页（仅用于让系统建栈的瞬时窗口）会短暂成为前台：不要把它当成"离开分屏"，
+        // 否则会误恢复系统原生状态栏/导航栏，并打断"桌面 → A/B"的最大化判定（v3.1）
+        if (StackSeedActivity.isActive()) return
         val cfg = app.config
         // ★ 先读前台并刷新 lastForeground，再判断 QUIET_AFTER_APPLY_MS：
         // 否则 apply 后的 6 秒静默期内 lastForeground 会一直停在桌面（apply 前的值），

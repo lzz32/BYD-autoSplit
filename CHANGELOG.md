@@ -2,7 +2,7 @@
 
 - 适配设备：21 款宋 PLUS DM-i 车机（Android 10 / `trinket` / 1920×1080）
 - 默认分屏应用：左侧 2/3 高德地图（`com.autonavi.amapautp`），右侧 1/3 酷我音乐（`cn.kuwo.kwmusiccazz`）
-- 记录范围：v1.0（2026-12-14）～ v2.9（2026-12-18）
+- 记录范围：v1.0（2026-12-14）～ v3.1（2026-12-25）
 - 说明：
   - v1.2～v2.9 本机保留了 APK（见文末「APK 归档表」）；**v1.0、v1.1、v1.5、v1.6、v1.7 的原 APK 未保留**（历史文件缺失）。
   - v1.0、v1.1 与 v1.5～v1.7 的部分过程发生在本机会话记录之外，对应条目依据 `分屏APP-开发方案.md`、README、v1.4/v1.8 APK 差异及用户反馈整理；无法还原的细节已注明「记录缺失」。
@@ -33,6 +33,7 @@
 | v2.8 | 19 | 2026-12-18 22:03 | 修复底部可见区计算（不再依赖沉浸式下变成 1080 的 `appB`，按底栏 90px） | ✅ |
 | v2.9 | 20 | 2026-12-18 22:17 | 切换加速：ActivityManager 命令改走原生 `cmd activity`，精简单应用全屏链路 | ✅ |
 | v3.0 | 21 | 2026-12-19 14:38 | 修复桌面点 AutoSplit 图标恢复分屏时隐藏设置页带出输入法弹窗；恢复分屏快速路径 + 设备信息缓存缩短黑屏 | ✅ |
+| v3.1 | 22 | 2026-12-25 19:16 | 修复桌面点高德导航悬浮窗无法单应用全屏（占位栈落点误判）+ 占位页滞留前台导致原生栏与迪友栏重叠 | ✅ |
 
 ---
 
@@ -254,6 +255,23 @@
 - 涉及文件：`ui/SettingsActivity.kt`、`core/SplitEngine.kt`、`service/SplitService.kt`、`app/build.gradle`。
 - 说明：黑屏本身是“保留隐藏设置页实例维持原生栏隐藏（v2.3 机制）”的过渡现象，已显著缩短；输入法弹窗属于已修复的 bug。
 
+## v3.1（versionCode 22）— 2026-12-25 19:16 — 修复桌面点高德导航悬浮窗无法单应用全屏 + 原生栏与迪友栏重叠
+
+- 现象（v3.0）：正常分屏 → 返回桌面 → 点迪友桌面上的高德导航悬浮窗，高德没有进入单应用全屏，而是停在左 2/3 自由窗（带 freeform 标题栏）+ 右侧桌面，同时系统原生状态栏/导航栏出现并与迪友上下栏重叠。
+- 现场快照（`AutoSplit-probe-20261225_084605.txt`）：
+  - `[poll] desktop-icon launch: pkg='com.autonavi.amapautp' task=382 mode=freeform stack=285` → `[max]` 启动全屏占位页：`cmd activity start --windowingMode 1 --activity-multiple-task -n com.lzz.autosplit/.ui.StackSeedActivity` → `[seed] onCreate task=390`，但 3.5s 后 `!! 等待占位栈超时（mode=fullscreen）` → `[max] !! 无法获得全屏栈，放弃最大化`；
+  - 占位页（`com.lzz.autosplit`）短暂成为前台 → `[poll] prev='com.autonavi.amapautp' -> pkg='com.lzz.autosplit'` → `[bars] restore` 恢复原生栏；08:45:22 才由 `[fit]` 把已被翻转成全屏的 stack 285 收进 `[0,48][1920,990]`；再次点击同样失败，最终停在左 2/3 + 原生栏重叠。
+- 根因：
+  1. `createSeedStack(WINDOWING_MODE_FULLSCREEN)` 只认「栈 id 不在启动前集合里、mode=fullscreen 的占位任务」。实测该 ROM 对 `--windowingMode 1` 的落点并不总是“新建全屏栈”：可能放进已有全屏栈（如设置页栈 288），或直接把当前焦点 freeform 栈（高德 stack 285）翻成全屏——两种都会被误判为超时；
+  2. 失败返回后占位页仍在前台（要等 5 秒自动 finish 才退出），轮询把 `com.lzz.autosplit` 当成“离开分屏”→ 恢复原生状态栏/导航栏，与迪友悬浮栏重叠；
+  3. 最大化失败后没有兜底，高德留在左 2/3 freeform，体感就是“点了悬浮窗没全屏、原生栏还出来了”。
+- 修复：
+  - `SplitEngine.maximizeFromDesktop` 启动全屏占位页后，在 1.6s 内轮询 `am stack list` 并**接受系统实际落点**：① 目标任务自己已变 fullscreen（ROM 直接翻转焦点栈）→ 不再 move-task，直接收进可见区；② 占位任务所在全屏栈（优先新栈，其次已有可用全屏栈，排除含桌面/launcher/系统栏等受保护任务的栈）→ `stack move-task` 搬入；③ 占位页未产生可用全屏栈时兜底复用 AutoSplit 设置页所在的隐藏全屏栈（任务搬到设置页任务上方，回分屏时搬走并把该栈 bounds 复原）；
+  - 搬栈 + `stack resize <全屏栈> 0 48 1920 990` 后**主动关闭占位页**（同一进程内调用 `StackSeedActivity.finishActive()`），并等占位任务离开目标栈、确认目标可见/前台，避免占位页滞留前台误触发原生栏恢复；
+  - `StackSeedActivity` 新增 `isActive()/finishActive()`；`SplitService.pollForeground` 在占位页存活期间直接跳过本轮前台判定（不记 `lastForeground`、不恢复原生栏、不误判桌面图标启动）；
+  - 失败路径通过 `finally` 关闭占位页，最大化过程中原生栏保持不变。
+- 涉及文件：`core/SplitEngine.kt`、`ui/StackSeedActivity.kt`、`service/SplitService.kt`、`app/build.gradle`。
+
 ---
 
 ## APK 归档表（本机 `C:\Users\Zhongzi.Liang\Documents\Default Project\`）
@@ -281,9 +299,10 @@
 | v2.8 | 19 | 2026-12-18 22:03 | 2,751,375 | `f3b326de17ffd3711b0109390eb2e43e99d4cd96ef52ceab759614671257f7a5` |
 | v2.9 | 20 | 2026-12-18 22:17 | 2,755,919 | `067bf761dd955c37aaaba69b6c9e8aade42689cb1db5d371663ca8513cb48cff` |
 | v3.0 | 21 | 2026-12-19 14:38 | 2,758,059 | `62973f4f0506a7d61e8f2e6d61a9d36803ba17e5bfadbdbc0a8d5c20de1e630f` |
+| v3.1 | 22 | 2026-12-25 19:16 | 2,766,687 | `8dc9b851b188ef23af3c17c46b514247417f333538131421accc20f0dee2812a` |
 
 > v1.2～v1.4、v1.8、v1.9 的本地 APK 均为当时保留的 `AutoSplit-vX.Y-debug.apk`；v1.0、v1.1、v1.5～v1.7 的原始 APK 已缺失（v1.5～v1.7 期间仅 v1.8 APK 保留）。
-> 夸克网盘 `apk/AutoSplit/` 中已按版本分别保留：**v1.8、v1.9、v2.0、v2.1、v2.2、v2.3、v2.4、v2.5、v2.6、v2.7、v2.8、v2.9、v3.0**（共 13 个文件）；v1.2～v1.7 早期通过 TextSync/本地分享，未上传夸克。
+> 夸克网盘 `apk/AutoSplit/` 中已按版本分别保留：**v1.8、v1.9、v2.0、v2.1、v2.2、v2.3、v2.4、v2.5、v2.6、v2.7、v2.8、v2.9、v3.0、v3.1**（共 14 个文件）；v1.2～v1.7 早期通过 TextSync/本地分享，未上传夸克。
 
 ## v2.5 以来的独立备份
 
@@ -307,7 +326,10 @@ AutoSplit-backups/
 ├── v2.9/
 │   ├── AutoSplit-v2.9-debug.apk
 │   └── VERSION.md
-└── v3.0/
-    ├── AutoSplit-v3.0-debug.apk
+├── v3.0/
+│   ├── AutoSplit-v3.0-debug.apk
+│   └── VERSION.md
+└── v3.1/
+    ├── AutoSplit-v3.1-debug.apk
     └── VERSION.md
 ```

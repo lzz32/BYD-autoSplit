@@ -1,6 +1,7 @@
 package com.lzz.autosplit.core
 
 import com.lzz.autosplit.adb.AdbClient
+import com.lzz.autosplit.ui.StackSeedActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -131,8 +132,12 @@ class SplitEngine(private val adb: AdbClient) {
      *    最后 1 次 stack list 核验；不再反复轮询等待；
      *  - 优先复用已有的其它应用全屏栈（无需启动占位页）；没有现成栈时才用透明占位页新建；
      *  - 可见区 bounds 有缓存（apply 时已预热），不需要再 dumpsys。
+     *
+     * v3.1：全屏占位页/占位栈不再要求"必须是新栈"——接受系统实际落点（新全屏栈 / 已有全屏栈 /
+     * 目标 freeform 栈被直接翻成全屏），并在搬栈后主动关闭占位页；兜底复用设置页所在全屏栈。
      */
     fun maximizeFromDesktop(pkg: String, actHint: String? = null): Boolean {
+        var seedLaunched = false
         try {
             if (!adb.isConnected && !adb.connect()) {
                 AppLog.i("[max] ADB 未连接，跳过")
@@ -172,35 +177,124 @@ class SplitEngine(private val adb: AdbClient) {
             // 目标全屏栈：
             //  1) 优先复用已有的"其它应用"全屏栈（不用启动占位页，切换最快；恢复分屏搬走任务时
             //     会把该栈复原为整屏，不影响原应用）；
-            //  2) 没有现成栈时，才用透明占位页新建一条专用全屏栈。
+            //  2) 没有现成栈时，用透明占位页向系统要一条全屏栈，并**接受系统实际给的落点**（v3.1）：
+            //     - 新建了专用全屏栈（seed 在一条新栈里）；
+            //     - ROM 把占位页放进了已有的全屏栈（AutoSplit 设置页栈 / 其它应用全屏栈）；
+            //     - ROM 直接把当前 freeform 焦点栈翻成全屏（目标任务自己变成 fullscreen，无需 move-task）。
+            //     v3.0 之前只认"栈 id 不在启动前集合"的新占位栈 → 后两种会被误判超时放弃，
+            //     占位页短暂成为前台又让原生栏恢复，用户看到高德停在左 2/3 + 原生栏与迪友栏重叠；
+            //  3) 占位页没产生可用全屏栈（启动失败/落进 freeform 栈）时，兜底复用 AutoSplit 设置页所在的
+            //     全屏栈（透明隐藏实例，回分屏时任务搬走并把该栈 bounds 复原）。
             val selfStackIds = tasks.filter { it.pkg == PACKAGE_SELF }.map { it.stackId }.toSet()
             var targetStack = tasks.firstOrNull {
                 it.mode == "fullscreen" && it.stackId > 0 && it.stackId !in selfStackIds && it.pkg != pkg &&
                     !isHomeOrLauncher(it.pkg) && !isProtectedPkg(it.pkg)
             }?.stackId
             var viaSeed = false
+            var targetAlreadyFullscreen = false
+
             if (targetStack == null) {
-                targetStack = createSeedStack(WINDOWING_MODE_FULLSCREEN, tasks.map { it.stackId }.toSet())
-                viaSeed = targetStack != null
+                val before = tasks.map { it.stackId }.toSet()
+                val cmd = "start --windowingMode $WINDOWING_MODE_FULLSCREEN --activity-multiple-task -n $SEED_COMPONENT"
+                val r = adb.amCmd(cmd, 8000)
+                val out = oneLine(r)
+                L("   新建占位栈（fullscreen）: cmd activity $cmd → ok=${r.ok} ${out.take(140)}")
+                val startFailed = out.contains("Error") || out.contains("Exception")
+                if (!startFailed) seedLaunched = true
+
+                if (seedLaunched) {
+                    val deadline = System.currentTimeMillis() + 1600
+                    while (System.currentTimeMillis() < deadline) {
+                        val now = try {
+                            repo.list()
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (now != null) {
+                            // a) 目标应用自己已变成全屏（ROM 把焦点 freeform 栈直接翻成 fullscreen）
+                            val tNow = now.firstOrNull { it.pkg == pkg }
+                            if (tNow != null && tNow.mode == "fullscreen" && tNow.stackId > 0) {
+                                targetStack = tNow.stackId
+                                viaSeed = true
+                                targetAlreadyFullscreen = true
+                                AppLog.i("[max] 占位页启动后目标任务已进入全屏栈 ${tNow.stackId}（无需 move-task）")
+                                break
+                            }
+                            // b) 占位任务所在的全屏栈：优先新栈，其次可接受的已有全屏栈（排除 home/launcher/受保护任务）
+                            val seedTasks = now.filter {
+                                it.act.contains(SEED_ACTIVITY_NAME) && it.stackId > 0 && it.mode == "fullscreen"
+                            }
+                            val seed = seedTasks.firstOrNull {
+                                it.stackId !in before && !stackBlockedByProtectedTask(now, it.stackId)
+                            } ?: seedTasks.firstOrNull {
+                                !stackBlockedByProtectedTask(now, it.stackId)
+                            }
+                            if (seed != null) {
+                                targetStack = seed.stackId
+                                viaSeed = true
+                                AppLog.i(
+                                    "[max] 占位任务就绪：task=${seed.taskId} stack=${seed.stackId} " +
+                                        "new=${seed.stackId !in before}（共 ${now.size} 个任务）"
+                                )
+                                break
+                            }
+                        }
+                        sleep(90)
+                    }
+                    if (targetStack == null) {
+                        AppLog.i("[max] 占位页 1.6s 内未产生可用全屏栈 → 走兜底")
+                    }
+                }
+            }
+
+            if (targetStack == null) {
+                // 兜底：复用 AutoSplit 设置页所在的全屏栈（透明隐藏实例）
+                val ownFullscreen = tasks.firstOrNull {
+                    it.pkg == PACKAGE_SELF && it.mode == "fullscreen" && it.stackId > 0 &&
+                        !isHomeOrLauncher(it.pkg) && !isProtectedPkg(it.pkg)
+                }?.stackId
+                if (ownFullscreen != null) {
+                    targetStack = ownFullscreen
+                    AppLog.i("[max] 兜底复用 AutoSplit 设置页全屏栈 $ownFullscreen（任务搬到其上方，设置页保持透明）")
+                }
             }
             if (targetStack == null) {
                 AppLog.i("[max] !! 无法获得全屏栈，放弃最大化")
                 return false
             }
 
-            AppLog.i(
-                "[max] 搬栈：$pkg task=${task.taskId} ${task.mode} stack=${task.stackId} → 全屏栈 $targetStack" +
-                    (if (viaSeed) "（新建占位栈）" else "（复用现有全屏栈）")
-            )
-            val r = adb.amCmd("stack move-task ${task.taskId} $targetStack true", 10000)
-            AppLog.i("[max] move-task → ok=${r.ok} ${oneLine(r).take(120)}")
+            if (targetAlreadyFullscreen) {
+                AppLog.i("[max] 目标任务已在全屏栈 $targetStack，跳过 move-task")
+            } else {
+                AppLog.i(
+                    "[max] 搬栈：$pkg task=${task.taskId} ${task.mode} stack=${task.stackId} → 全屏栈 $targetStack" +
+                        (if (viaSeed) "（占位页全屏栈）" else "（复用现有全屏栈）")
+                )
+                val r = adb.amCmd("stack move-task ${task.taskId} $targetStack true", 10000)
+                AppLog.i("[max] move-task → ok=${r.ok} ${oneLine(r).take(120)}")
+            }
             // 紧接着把全屏栈收进可见区，不等中间验证
             if (vb != null) {
                 val rr = adb.amCmd("stack resize $targetStack ${vb.l} ${vb.t} ${vb.r} ${vb.b}", 8000)
                 AppLog.i("[max] stack resize $targetStack → $vb : ok=${rr.ok} ${oneLine(rr).take(100)}")
             }
+            // 占位页已被压到目标任务下面/被移除：主动关闭仍活着的占位页，让目标应用立刻回到前台，
+            // 不要让它继续占着前台等到 5 秒自动超时（那期间轮询会把前台误判成"离开分屏"→ 恢复原生栏）
+            if (seedLaunched) {
+                dismissSeed()
+                seedLaunched = false
+                val settle = System.currentTimeMillis() + 1200
+                while (System.currentTimeMillis() < settle) {
+                    val lst = try {
+                        repo.list()
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (lst != null && lst.none { it.act.contains(SEED_ACTIVITY_NAME) && it.stackId == targetStack }) break
+                    sleep(90)
+                }
+            }
             // 一次 stack list 核验最终状态
-            sleep(100)
             var now = try {
                 repo.list()
             } catch (e: Exception) {
@@ -232,8 +326,22 @@ class SplitEngine(private val adb: AdbClient) {
         } catch (e: Exception) {
             AppLog.i("[max] 异常：${e.message ?: e.javaClass.simpleName}")
             return false
+        } finally {
+            if (seedLaunched) dismissSeed()
         }
     }
+
+    /** 主动关闭当前的透明占位页（失败路径兜底：不让占位页滞留前台） */
+    private fun dismissSeed() {
+        try {
+            StackSeedActivity.finishActive()
+        } catch (ignored: Exception) {
+        }
+    }
+
+    /** 栈内若含桌面/launcher/系统栏等受保护任务，不能作为最大化目标栈 */
+    private fun stackBlockedByProtectedTask(list: List<TaskInfo>, stackId: Int): Boolean =
+        list.any { it.stackId == stackId && (isHomeOrLauncher(it.pkg) || isProtectedPkg(it.pkg)) }
 
     /** 停止分屏：把 A/B 的窗口铺回全屏可用区，不结束进程 */
     fun stop(cfg: Config): String {
