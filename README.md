@@ -3,8 +3,8 @@
 面向 **21 款比亚迪宋 PLUS DM-i**（DiLink 3.0 / Android 10 / `trinket` / 1920×1080 横屏车机）的本地分屏工具：
 **左 2/3 + 右 1/3 双自由窗（freeform）**，默认左侧高德地图、右侧酷我音乐；在桌面点应用图标可切换为**单应用全屏**（等价点 freeform 标题栏最大化按钮），再点 AutoSplit 图标即可**不重启应用**恢复左右分屏。
 
-- 当前版本：**v3.0**（`versionCode 21`）
-- 安装包：[`apk/AutoSplit-v3.0-debug.apk`](apk/AutoSplit-v3.0-debug.apk)（2,758,059 字节，SHA-256 `62973f4f0506a7d61e8f2e6d61a9d36803ba17e5bfadbdbc0a8d5c20de1e630f`）
+- 当前版本：**v3.1**（`versionCode 22`）
+- 安装包：[`apk/AutoSplit-v3.1-debug.apk`](apk/AutoSplit-v3.1-debug.apk)（2,766,687 字节，SHA-256 `8dc9b851b188ef23af3c17c46b514247417f333538131421accc20f0dee2812a`）
 - 全版本变更记录：[`CHANGELOG.md`](CHANGELOG.md)
 
 > 仅针对上述车型/ROM 验证，其他 Android 10 车机可参考但需自行测试。debug 签名，仅供个人学习与测试，使用风险自负。
@@ -17,7 +17,8 @@
 - **桌面点 A/B 图标 → 单应用全屏**：
   - 把该应用任务 `cmd activity stack move-task` 搬入全屏标准栈（等价于点击 freeform 标题栏最大化按钮）；
   - 无 freeform 标题栏，`am stack resize` 收进迪友桌面顶部/底部悬浮栏之间 `[0,48][1920,990]`，应用画面完整显示（高德顶部 HUD、底部「继续导航」按钮，酷我底部播放条都不会被挡）；
-  - 手动点标题栏最大化按钮时，前台轮询也会约 2 秒内自动收进可见区。
+  - 手动点标题栏最大化按钮时，前台轮询也会约 2 秒内自动收进可见区；
+  - v3.1 起最大化接受系统对全屏占位页的实际落点（新建全屏栈 / 已有全屏栈 / 直接翻转焦点 freeform 栈），并主动关闭占位页、跳过占位期间的前台判定，避免原生栏误恢复与迪友栏重叠。
 - **回分屏不重启应用**：
   - 点桌面 AutoSplit 图标（或设置页「保存并执行」）→ service 自动恢复左右分屏；
   - 已在全屏栈的任务通过**透明占位页** `StackSeedActivity` 新建 freeform 栈，再用 `cmd activity stack move-task` 搬回并 `task resize` 定位，**不 force-stop、不重启应用**；
@@ -42,7 +43,7 @@
 
 ## 使用方法
 
-1. **安装**：将 `apk/AutoSplit-v3.0-debug.apk` 拷到车机安装（甲壳虫 ADB 文件管理 / `adb install -r`）。
+1. **安装**：将 `apk/AutoSplit-v3.1-debug.apk` 拷到车机安装（甲壳虫 ADB 文件管理 / `adb install -r`）。
 2. **首次授权 ADB**：
    - 打开应用，点「连接 ADB」（默认连本机 `127.0.0.1:5555`）；
    - 车机弹出「是否允许 USB 调试」时勾选「一律允许使用这台计算机进行调试」再点「允许」（60 秒内点完）；
@@ -103,9 +104,9 @@ gradle assembleDebug
 ```
 BYD-autoSplit/
 ├── README.md                       # 本说明
-├── CHANGELOG.md                    # v1.0 ~ v3.0 全版本变更记录
+├── CHANGELOG.md                    # v1.0 ~ v3.1 全版本变更记录
 ├── apk/
-│   └── AutoSplit-v3.0-debug.apk    # 最新安装包
+│   └── AutoSplit-v3.1-debug.apk    # 最新安装包
 ├── build.gradle / settings.gradle / gradle.properties / build.bat
 └── app/
     ├── build.gradle
